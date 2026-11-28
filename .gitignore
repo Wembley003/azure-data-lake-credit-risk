@@ -1,0 +1,8 @@
+# El lago local y artefactos de ejecución (no van a Git).
+lake/
+logs/
+.pip-tmp/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
