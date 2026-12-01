@@ -1,5 +1,7 @@
 # Lago de datos de riesgo de crédito sobre Azure Data Lake Storage Gen2
 
+> **Resultado verificado:** sobre la cartera de ejemplo (24 créditos), EAD **$17,955,000** y pérdida esperada **$358,595** — las mismas cifras que el ETL de Spark y el agente de crédito. 28 pruebas en verde, sin suscripción de Azure.
+
 Un lago chico y honesto: guarda una cartera de créditos por zonas,
 revisa que los datos tengan sentido, calcula las métricas de riesgo
 que un analista miraría cada mañana y las deja guardadas como blobs.
@@ -234,3 +236,10 @@ Wembley Emmanuel Ibarra Tepato — noviembre 2026.
 ## Licencia
 
 MIT.
+
+
+---
+
+## Contacto
+
+¿Tienes una cartera de crédito y necesitas medir su riesgo? Ofrezco diagnóstico de riesgo de crédito y tableros Power BI para cajas populares, SOFOMs y fintechs: wembleibarra@gmail.com · [LinkedIn](https://www.linkedin.com/in/wembley-ibarra) · [github.com/Wembley003](https://github.com/Wembley003)
