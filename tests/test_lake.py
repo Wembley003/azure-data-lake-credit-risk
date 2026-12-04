@@ -13,7 +13,7 @@ from azure_lake import etl, queries
 from azure_lake.fakes import FakeBlobServiceClient
 from azure_lake.lake import LakeClient, LakeError, parse_lake_path
 
-DATA = Path(__file__).resolve().parent.parent / "data" / "portfolio_sample.csv"
+DATA = Path(__file__).resolve().parent.parent / "data" / "lendingclub_sample.csv"
 
 
 def _fake_client():
@@ -78,9 +78,9 @@ def test_pipeline_completo_contra_el_falso():
     lago = _fake_client()
     result = etl.run_pipeline(lago, DATA.read_text(encoding="utf-8"))
     resumen = result["summary"]
-    assert resumen["numero_creditos"] == 24
-    assert resumen["ead_total"] == pytest.approx(17_955_000.0)
-    assert resumen["perdida_esperada_total"] == pytest.approx(358_595.0)
+    assert resumen["numero_creditos"] == 50_000
+    assert resumen["ead_total"] == pytest.approx(721_548_750.0)
+    assert resumen["perdida_esperada_total"] == pytest.approx(92_217_618.26, abs=0.01)
     # Las tres zonas quedaron escritas, cada una en su prefijo.
     assert lago.list_blobs() == [
         "bronze/cartera_cruda.csv",
@@ -94,14 +94,14 @@ def test_pipeline_completo_contra_el_falso():
     assert lago.read_text("bronze/cartera_cruda.csv") == DATA.read_text(encoding="utf-8")
     # La Plata trae el enriquecimiento.
     plata = etl.csv_to_rows(lago.read_text("silver/cartera_limpia.csv"))
-    assert len(plata) == 24
+    assert len(plata) == 50_000
     # El Oro se puede releer del lago y da las mismas cifras.
     import csv
     import io
 
     oro = list(csv.DictReader(io.StringIO(lago.read_text("gold/resumen_cartera.csv"))))
-    assert float(oro[0]["ead_total"]) == pytest.approx(17_955_000.0)
-    assert float(oro[0]["perdida_esperada_total"]) == pytest.approx(358_595.0)
+    assert float(oro[0]["ead_total"]) == pytest.approx(721_548_750.0)
+    assert float(oro[0]["perdida_esperada_total"]) == pytest.approx(92_217_618.26, abs=0.01)
 
 
 def test_pipeline_aborta_con_datos_rotos_y_no_escribe_plata_ni_oro():
@@ -124,11 +124,14 @@ def test_consultas_sobre_el_oro():
         result["summaries"]["resumen_segmento"],
         result["summaries"]["resumen_buckets_pd"],
     )
-    assert ejecutivo["ead_total"] == pytest.approx(17_955_000.0)
-    assert ejecutivo["perdida_esperada_total"] == pytest.approx(358_595.0)
-    assert ejecutivo["segmento_dominante"] in {"Hipotecario", "PyME", "Consumo", "Tarjeta"}
-    assert 0.0 <= ejecutivo["peso_cola_pd"] <= 1.0
-    assert 0.0 < ejecutivo["peso_segmento_dominante"] <= 1.0
+    assert ejecutivo["ead_total"] == pytest.approx(721_548_750.0)
+    assert ejecutivo["perdida_esperada_total"] == pytest.approx(92_217_618.26, abs=0.01)
+    # El grado C concentra la mayor pérdida esperada (29.5%) y la
+    # cola (>=10% de PD) se lleva el 96.0%: casi toda la pérdida
+    # vive en los grados malos, no en el promedio.
+    assert ejecutivo["segmento_dominante"] == "C"
+    assert ejecutivo["peso_segmento_dominante"] == pytest.approx(0.2955, abs=1e-4)
+    assert ejecutivo["peso_cola_pd"] == pytest.approx(0.9598, abs=1e-4)
 
 
 def test_queries_como_punto_de_entrada(tmp_path, capsys):
@@ -138,8 +141,8 @@ def test_queries_como_punto_de_entrada(tmp_path, capsys):
     etl.run_pipeline(lago, DATA.read_text(encoding="utf-8"))
     assert queries.main([str(tmp_path / "lake" / "gold")]) == 0
     salida = capsys.readouterr().out
-    assert "EAD total:            $17,955,000.00" in salida
-    assert "Pérdida esperada:     $358,595.00" in salida
+    assert "EAD total:            $721,548,750.00" in salida
+    assert "Pérdida esperada:     $92,217,618.26" in salida
     assert "Segmento dominante:" in salida
     assert queries.main([str(tmp_path / "vacio")]) == 2
 

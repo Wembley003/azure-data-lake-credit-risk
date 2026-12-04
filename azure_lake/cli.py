@@ -1,14 +1,14 @@
 """
 Capa: Cliente (presentación) — la línea de comandos del lago.
 
-    python -m azure_lake.cli --input data/portfolio_sample.csv
+    python -m azure_lake.cli --input data/lendingclub_sample.csv
 
 corre el pipeline Bronce -> Plata -> Oro contra el lago local
 (``lake/``) sin tocar Azure. Para el lago real:
 
     AZURE_LAKE_BACKEND=adls \\
     AZURE_STORAGE_CONNECTION_STRING='...' \\
-    python -m azure_lake.cli --input data/portfolio_sample.csv
+    python -m azure_lake.cli --input data/lendingclub_sample.csv
 
 Los códigos de salida son parte del contrato, los mismos que en el
 ETL de Spark: 0 = todo bien, 2 = argumentos mal, 3 = la cartera no
@@ -30,7 +30,7 @@ EXIT_BAD_ARGS = 2
 EXIT_INVALID_DATA = 3
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_INPUT = PROJECT_ROOT / "data" / "portfolio_sample.csv"
+DEFAULT_INPUT = PROJECT_ROOT / "data" / "lendingclub_sample.csv"
 
 
 def _parse_args(argv=None):
@@ -40,7 +40,7 @@ def _parse_args(argv=None):
     )
     parser.add_argument(
         "--input", default=str(DEFAULT_INPUT),
-        help="CSV de la cartera (por defecto: data/portfolio_sample.csv)",
+        help="CSV de la cartera (por defecto: data/lendingclub_sample.csv)",
     )
     parser.add_argument(
         "--backend", default=None, choices=["local", "adls"],

@@ -30,7 +30,7 @@ venv:
 install: venv
 
 test:
-	$(PYTHON) -m pytest tests -q
+	$(PYTHON) -m pytest tests -q --basetemp=$(CURDIR)/.pytest-tmp
 
 run:
 	$(PYTHON) -m azure_lake.cli
@@ -42,5 +42,5 @@ run-adls:
 	$(PYTHON) -m azure_lake.cli --backend adls --show-queries
 
 clean:
-	rm -rf lake logs .pip-tmp .pytest_cache
+	rm -rf lake logs .pip-tmp .pytest_cache .pytest-tmp
 	find . -name __pycache__ -type d -exec rm -rf {} + 2>/dev/null || true

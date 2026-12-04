@@ -23,7 +23,7 @@ from pathlib import Path
 
 _PROJECT = Path(__file__).resolve().parent.parent
 _PACKAGE = _PROJECT / "azure_lake"
-DATA = _PROJECT / "data" / "portfolio_sample.csv"
+DATA = _PROJECT / "data" / "lendingclub_sample.csv"
 
 _CAPAS = {
     "cliente": {"cli", "lake", "fakes", "run_lake"},
@@ -137,11 +137,11 @@ def test_reglas_y_lago_local_funcionan_sin_el_sdk_de_azure(tmp_path):
         lago = LakeClient(backend="local", root=r"%s")
         resultado = etl.run_pipeline(lago, texto)
         resumen = resultado["summary"]
-        assert resumen["numero_creditos"] == 24
-        assert resumen["ead_total"] == 17_955_000
-        assert round(resumen["perdida_esperada_total"], 2) == 358_595
-        assert round(resumen["pd_ponderada"], 4) == 0.0430
-        assert round(resumen["morosidad_pct"], 2) == 31.30
+        assert resumen["numero_creditos"] == 50_000
+        assert resumen["ead_total"] == 721_548_750
+        assert round(resumen["perdida_esperada_total"], 2) == 92_217_618.26
+        assert round(resumen["pd_ponderada"], 4) == 0.2029
+        assert round(resumen["morosidad_pct"], 2) == 2.31
         assert lago.exists("gold/resumen_cartera.csv")
         print("reglas y lago local OK sin azure")
         """

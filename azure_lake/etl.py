@@ -62,7 +62,15 @@ COLUMNS = ["id_credito", "segmento", "ead", "pd", "lgd", "estatus"]
 # Lo que se escribe en Plata: las mismas más el enriquecimiento.
 SILVER_COLUMNS = COLUMNS + ["perdida_esperada", "pd_bucket"]
 
-ESTATUS_VALIDOS = ("vigente", "vencido")
+# Tres estados, no dos, porque en una cartera real el impago y el
+# atraso son cosas distintas: "vigente" es el préstamo que va al
+# corriente; "vencido" es el que está atrasado o en periodo de gracia
+# (la morosidad viva, que todavía puede curarse); "castigado" es el
+# que ya se dio por perdido (Charged Off / Default en LendingClub).
+# La morosidad del resumen solo cuenta lo vencido: lo castigado ya
+# no es morosidad, es pérdida realizada, y vive en su propio renglón
+# del Oro (ver resumen_estatus).
+ESTATUS_VALIDOS = ("vigente", "vencido", "castigado")
 
 # Los buckets de PD son los que un analista de riesgo miraría primero:
 # casi nada de riesgo, riesgo medio y la cola donde se concentra el
@@ -200,7 +208,9 @@ def _resumen(filas):
     La PD ponderada no es el promedio de las PD: es la suma de EAD x
     PD entre el EAD total, o sea, cada crédito pesa lo que pesa su
     exposición. Un crédito de 2.5 millones con PD 6% mueve la aguja
-    mucho más que uno de 60 mil con PD 20%.
+    mucho más que uno de 60 mil con PD 20%. Y la morosidad solo
+    cuenta lo vencido (atrasado o en gracia): lo castigado ya no es
+    morosidad, es pérdida, y se ve aparte en el resumen por estatus.
     """
     ead_total = sum(r["ead"] for r in filas)
     perdida = sum(r["perdida_esperada"] for r in filas)
@@ -246,7 +256,8 @@ def segment_summary(rows):
 
 
 def status_summary(rows):
-    """Exposición y pérdida esperada por estatus (vigente / vencido)."""
+    """Exposición y pérdida esperada por estatus (vigente / vencido /
+    castigado)."""
     return _agrupar(rows, "estatus")
 
 

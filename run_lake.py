@@ -1,6 +1,6 @@
 """Punto de entrada del lago: corre el CLI.
 
-    python run_lake.py --input data/portfolio_sample.csv
+    python run_lake.py --input data/lendingclub_sample.csv
 """
 
 from azure_lake.cli import main

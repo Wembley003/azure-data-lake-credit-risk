@@ -14,7 +14,7 @@ from azure_lake.cli import (
     main,
 )
 
-DATA = Path(__file__).resolve().parent.parent / "data" / "portfolio_sample.csv"
+DATA = Path(__file__).resolve().parent.parent / "data" / "lendingclub_sample.csv"
 
 
 def test_cli_ok_con_lago_local(tmp_path, capsys):
@@ -26,8 +26,8 @@ def test_cli_ok_con_lago_local(tmp_path, capsys):
     ])
     assert codigo == EXIT_OK
     salida = capsys.readouterr().out
-    assert "EAD total:            $17,955,000.00" in salida
-    assert "Pérdida esperada:     $358,595.00" in salida
+    assert "EAD total:            $721,548,750.00" in salida
+    assert "Pérdida esperada:     $92,217,618.26" in salida
     assert (root / "bronze" / "cartera_cruda.csv").is_file()
     assert (root / "silver" / "cartera_limpia.csv").is_file()
     assert (root / "gold" / "resumen_cartera.csv").is_file()

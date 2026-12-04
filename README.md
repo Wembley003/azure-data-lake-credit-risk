@@ -1,6 +1,6 @@
 # Lago de datos de riesgo de crédito sobre Azure Data Lake Storage Gen2
 
-> **Resultado verificado:** sobre la cartera de ejemplo (24 créditos), EAD **$17,955,000** y pérdida esperada **$358,595** — las mismas cifras que el ETL de Spark y el agente de crédito. 28 pruebas en verde, sin suscripción de Azure.
+> **Resultado verificado:** sobre la cartera real de LendingClub (50,000 préstamos), EAD **$721,548,750** y pérdida esperada **$92,217,618.26** — PD observada 19.41%, morosidad 2.31%. 30 pruebas en verde, sin suscripción de Azure.
 
 Un lago chico y honesto: guarda una cartera de créditos por zonas,
 revisa que los datos tengan sentido, calcula las métricas de riesgo
@@ -28,23 +28,111 @@ que se comporta igual).
 
 ## Datos
 
-`data/portfolio_sample.csv` es la misma cartera de ejemplo del
-proyecto `credit-risk-agent-adk` y del ETL de Spark (24 créditos en
-4 segmentos: Hipotecario, PyME, Consumo y Tarjeta). No es un invento
-nuevo: es la cartera con la que ya se verificaron los otros
-proyectos, así que las cifras tienen que coincidir con las suyas —
-EAD total $17,955,000 y pérdida esperada $358,595 — y si no
-coinciden, algo está mal en el pipeline. Esa es la gracia de
-reutilizar los mismos datos: hay un número contra el que contrastar.
+`data/lendingclub_sample.csv` es la cartera real de LendingClub, la
+misma que usan los demás proyectos de crédito del portafolio. Son
+**50,000 préstamos personales reales, originados entre julio de
+2007 y marzo de 2018**, con su desenlace observado: no son
+probabilidades inventadas, son préstamos que ya impagaron o ya se
+pagaron. Esa es la diferencia con la cartera sintética anterior (24
+créditos, EAD $17,955,000 y pérdida esperada $358,595): aquellas
+cifras eran un ejemplo; estas son medidas.
 
-| Columna     | Qué es                                                     |
-|-------------|------------------------------------------------------------|
-| id_credito  | identificador del crédito                                  |
-| segmento    | Hipotecario, PyME, Consumo o Tarjeta                       |
-| ead         | exposición en caso de impago, en pesos                     |
-| pd          | probabilidad de impago (0 a 1)                             |
-| lgd         | pérdida dado el impago, como fracción (0 a 1)              |
-| estatus     | vigente o vencido                                          |
+**Procedencia.** Dataset `zyplai/stabilization-uplift` de Hugging
+Face, archivo `lending_club/train.parquet` (subconjunto documentado
+de los datos originales de LendingClub):
+<https://huggingface.co/datasets/zyplai/stabilization-uplift/resolve/main/lending_club/train.parquet>.
+Descargado el 4 de diciembre de 2026. Tamaño 7,116,352 bytes.
+SHA-256
+`5780cb1819e822325946db81ad2280e6bbab92c1c0412e9ac4d5f234d4eb69ab`.
+50,000 préstamos × 112 columnas. El archivo completo de LendingClub
+2007–2018 (~1.67 GB, ~2 millones de préstamos) no se descargó; este
+split de 50k es la cartera compartida por toda la columna de crédito.
+
+**Criterio de la muestra.** Los 50,000 préstamos del split, sin
+muestreo adicional y sin semilla: no hay azar que reproducir, el
+archivo entero es la cartera. El parquet no trae identificador de
+préstamo, así que se asigna `LC-000001` … `LC-050000` en el orden
+del archivo (determinista). El generador reproducible está en
+`scripts/build_lendingclub_sample.py` (necesita pandas y pyarrow;
+el pipeline en sí sigue en stdlib, sin pandas ni Spark).
+
+**Mapeo al esquema del pipeline.** El pipeline sigue recibiendo las
+mismas seis columnas; lo que cambia es de dónde sale cada una:
+
+| Columna     | Origen en LendingClub y por qué                               |
+|-------------|---------------------------------------------------------------|
+| id_credito  | `LC-000001` … `LC-050000`, en orden de archivo (sin id real)  |
+| segmento    | `grade` (A–G): el grado con el que LendingClub ya ordenaba el riesgo |
+| ead         | `funded_amnt`, lo financiado, en dólares (todos > 0, sin nulos) |
+| pd          | tasa de impago observada del grado (ver calibración abajo)     |
+| lgd         | pérdida de principal realizada del grado (ver calibración)     |
+| estatus     | `loan_status`: vigente / vencido / castigado (ver abajo)       |
+
+**Calibración de PD y LGD.** LendingClub no publica una
+probabilidad por préstamo: publica el desenlace. Así que la PD y la
+LGD se calibran por grado sobre los 50,000 préstamos, como una tabla
+de mortalidad: cada préstamo hereda la tasa observada de su grado.
+Impago = `loan_status` en {Charged Off, Default} (incluidos los 21
+"Does not meet the credit policy, Status:Charged Off").
+
+| Grado | Préstamos | PD observada | LGD realizada | FICO mediano |
+|-------|-----------|--------------|---------------|--------------|
+| A     | 8,679     | 6.01%        | 51.22%        | 720          |
+| B     | 14,483    | 12.82%       | 56.56%        | 690          |
+| C     | 14,209    | 21.91%       | 61.48%        | 680          |
+| D     | 7,489     | 29.48%       | 64.96%        | 680          |
+| E     | 3,626     | 37.23%       | 68.00%        | 675          |
+| F     | 1,166     | 42.88%       | 72.60%        | 675          |
+| G     | 348       | 43.97%       | 72.86%        | 675          |
+
+Las dos columnas crecen con el grado, como deben: el grado no es
+una etiqueta, es un ordenamiento de riesgo que el propio mercado
+ya cobraba en la tasa (interés mediano: A 7.26%, G 27.31%). La LGD
+es la pérdida de principal realizada entre los castigados del
+grado: (funded_amnt − total_rec_prncp − recoveries) / funded_amnt,
+o sea, de cada dólar prestado a un préstamo que terminó castigado,
+qué fracción no volvió ni con pagos ni con cobranza.
+
+**Estatus: tres, no dos.** En una cartera real el atraso y el
+impago son cosas distintas, y mezclarlos miente: vigente = Fully
+Paid (39,320 préstamos); vencido = Late (16-30 días), Late
+(31-120 días) o In Grace Period (977) — la morosidad viva, que
+todavía puede curarse; castigado = Charged Off o Default (9,703).
+La morosidad del resumen solo cuenta lo vencido; lo castigado ya
+no es morosidad, es pérdida realizada, y vive en su propio renglón
+del Oro.
+
+**Cifras verificadas** (las calcula el pipeline; `make run` las
+reproduce):
+
+| Métrica | Valor |
+|---------|-------|
+| Préstamos | 50,000 |
+| EAD total (funded_amnt) | $721,548,750 |
+| Pérdida esperada (EAD × PD × LGD) | $92,217,618.26 |
+| PD observada (impagos / total) | 19.41% (9,703) |
+| PD ponderada por EAD | 20.29% |
+| Morosidad (EAD vencida / EAD) | 2.31% ($16,637,050) |
+| Cartera castigada (EAD) | 20.71% ($149,439,825) |
+| Pérdida de principal realizada | $94,149,897.03 |
+| Segmento dominante (pérdida esperada) | C, 29.5% |
+| Peso de la cola (PD ≥ 10%) | 96.0% de la pérdida esperada |
+
+La comprobación que cierra el círculo: la pérdida esperada del
+modelo ($92.2M) es el 97.9% de la pérdida de principal realizada
+($94.1M). Si la calibración por grado estuviera mal, esos dos
+números no se parecerían; se parecen porque la PD y la LGD por
+grado son las tasas que de verdad se observaron. La diferencia
+restante es esperable: la esperada es un valor ex ante (lo que se
+esperaba perder) y la realizada es ex post (lo que se perdió), y
+ninguna de las dos es la otra.
+
+**Limitación honesta.** Son préstamos personales sin garantía: no
+hay colateral, así que no hay LTV ni UPB hipotecario (eso vive en
+el proyecto de vivienda, no aquí). El score es FICO por rango, no
+exacto. Y es un split de 50k, no la población completa de
+LendingClub 2007–2018: las tasas son las del split, no las del
+universo.
 
 ## Arquitectura por zonas (Bronce → Plata → Oro)
 
@@ -55,7 +143,7 @@ zona no lee nunca de una zona superior, solo de la inmediata
 inferior.
 
 ```
-data/portfolio_sample.csv
+data/lendingclub_sample.csv
         │  to_bronze: lectura con esquema fijo, sin tocar nada
         ▼
 ┌─ BRONCE ─────────────────────────────────────────────┐
@@ -129,7 +217,7 @@ Sin suscripción de Azure, sin cuenta, sin red:
 
 ```bash
 make venv            # crea .venv e instala dependencias
-make test            # corre todas las pruebas (28, sin Azure)
+make test            # corre todas las pruebas (30, sin Azure)
 make run             # corre el pipeline contra el lago local (lake/)
 python -m azure_lake.queries lake/gold   # resumen ejecutivo
 ```
@@ -137,7 +225,7 @@ python -m azure_lake.queries lake/gold   # resumen ejecutivo
 Otras formas, todas equivalentes:
 
 ```bash
-python -m azure_lake.cli --input data/portfolio_sample.csv
+python -m azure_lake.cli --input data/lendingclub_sample.csv
 python run_lake.py
 ```
 
@@ -189,19 +277,22 @@ Notas que importan:
 ## Pruebas
 
 ```bash
-make test             # 28 pruebas: 9 de reglas + 9 del lago y el
-                      # pipeline + 3 de capas + 4 del CLI + 3 de consultas
+make test             # 30 pruebas: 12 de reglas + 11 del lago, el
+                      # pipeline y las consultas + 3 de capas + 4 del CLI
 ```
 
-Las pruebas verifican que la muestra se lea (24 créditos), que la
-validación atrape PD fuera de rango, ids duplicados y estatus
-desconocidos, que las cifras sean exactas (EAD $17,955,000,
-pérdida esperada $358,595, morosidad 31.30%), que los segmentos
-sumen al total y que el pipeline aborte con datos rotos en vez de
-inventar números. También que cada zona cumpla su contrato: el
-Bronce preserva lo crudo sin juzgarlo, la Plata no deja pasar filas
-inválidas y el Oro reproduce las cifras conocidas. Y que las reglas
-y el lago local funcionen con el SDK de Azure bloqueado.
+Las pruebas verifican que la muestra se lea (50,000 préstamos en
+7 grados), que la validación atrape PD fuera de rango, ids
+duplicados y estatus desconocidos, que las cifras sean exactas
+(EAD $721,548,750, pérdida esperada $92,217,618.26, PD ponderada
+20.29%, morosidad 2.31%), que la PD crezca con el grado (A 6.01%
+… G 43.97%), que vencido y castigado no se mezclen (977 vencidos
+contra 9,703 castigados), que los segmentos sumen al total y que
+el pipeline aborte con datos rotos en vez de inventar números.
+También que cada zona cumpla su contrato: el Bronce preserva lo
+crudo sin juzgarlo, la Plata no deja pasar filas inválidas y el
+Oro reproduce las cifras conocidas. Y que las reglas y el lago
+local funcionen con el SDK de Azure bloqueado.
 
 ## Qué demuestra este proyecto
 
@@ -220,10 +311,15 @@ y el lago local funcionen con el SDK de Azure bloqueado.
 
 ## Limitaciones
 
-- Es un pipeline por lotes sobre un CSV chico (24 créditos de
-  ejemplo), no un pipeline en streaming ni un clúster.
-- No hay modelo de PD ni de LGD: las probabilidades vienen dadas en
-  el archivo. Calcularlas sería otro proyecto.
+- Es un pipeline por lotes sobre un CSV de 50,000 préstamos
+  reales, no un pipeline en streaming ni un clúster.
+- No hay modelo de PD ni de LGD por préstamo: las probabilidades
+  son las tasas observadas por grado (A–G), calibradas sobre la
+  misma cartera. Calcular un score por préstamo sería otro proyecto.
+- Los préstamos son personales sin garantía: no hay LTV ni UPB
+  hipotecario, y el FICO es por rango, no exacto.
+- Es el split train de 50k de LendingClub 2007–2018, no la
+  población completa: las tasas son las del split.
 - El ETL no inventa datos: si la cartera no pasa la validación,
   aborta.
 - El backend ADLS no se probó contra una cuenta real (no hay
